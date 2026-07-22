@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cloud RL Dashboard — Auto-Scaling Agents</title>
+  <meta name="description" content="Interactive visualization of Deep Reinforcement Learning agents (DQN & PPO) for dynamic cloud resource auto-scaling.">
+
+  <!-- Fonts & Chart.js -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════════════════════
+     HERO / NAVBAR
+══════════════════════════════════════════════════════════ -->
+<header class="hero">
+  <nav class="navbar">
+    <div class="logo">
+      <div class="logo-icon">☁️</div>
+      <div class="logo-text">Cloud<span>RL</span></div>
+    </div>
+    <div class="nav-badges">
+      <span class="badge badge-blue">PyTorch</span>
+      <span class="badge badge-purple">DQN · PPO</span>
+      <span class="badge badge-green">
+        <span class="live-dot" style="display:inline-block"></span>&nbsp;Live Sim
+      </span>
+    </div>
+  </nav>
+
+  <div class="hero-content">
+    <!-- Left: Text -->
+    <div>
+      <h1 class="hero-title">
+        Dynamic Cloud<br/>
+        <span class="gradient-text">Auto-Scaling</span><br/>
+        with Deep RL
+      </h1>
+      <p class="hero-subtitle">
+        Comparing <strong style="color:#60a5fa">DQN</strong> (value-based) and
+        <strong style="color:#4ade80">PPO</strong> (policy-gradient) reinforcement learning agents
+        trained from scratch with PyTorch against a traditional rule-based heuristic
+        on a custom cloud resource MDP.
+      </p>
+      <div class="hero-stats">
+        <div class="hero-stat">
+          <span class="stat-val">250</span>
+          <span class="stat-label">Episodes</span>
+        </div>
+        <div class="hero-stat">
+          <span class="stat-val">3</span>
+          <span class="stat-label">Algorithms</span>
+        </div>
+        <div class="hero-stat">
+          <span class="stat-val" id="live-vm-count">5</span>
+          <span class="stat-label">Active VMs</span>
+        </div>
+        <div class="hero-stat">
+          <span class="stat-val" id="live-traffic">72</span>
+          <span class="stat-label">Traffic req/s</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Cloud Topology Animation -->
+    <div class="cloud-topology" style="position:relative; width:260px; height:220px; flex-shrink:0;">
+      <svg class="topology-svg" viewBox="0 0 260 220" xmlns="http://www.w3.org/2000/svg">
+        <!-- Lines from LB to VMs (drawn dynamically in JS) -->
+        <line x1="130" y1="110" x2="200" y2="110" class="conn-line" />
+        <line x1="130" y1="110" x2="130" y2="40" class="conn-line" />
+        <line x1="130" y1="110" x2="60" y2="110" class="conn-line" />
+        <line x1="130" y1="110" x2="130" y2="180" class="conn-line" />
+        <line x1="130" y1="110" x2="170" y2="55" class="conn-line" />
+        <line x1="130" y1="110" x2="85" y2="55" class="conn-line active" />
+        <line x1="130" y1="110" x2="170" y2="165" class="conn-line active" />
+        <line x1="130" y1="110" x2="85" y2="165" class="conn-line" />
+        <!-- Traffic src arrow -->
+        <line x1="230" y1="110" x2="195" y2="110" stroke="rgba(251,191,36,0.4)" stroke-width="2" marker-end="url(#arrow)" />
+        <defs>
+          <marker id="arrow" markerWidth="6" markerHeight="6" refX="3" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="rgba(251,191,36,0.5)" />
+          </marker>
+        </defs>
+      </svg>
+
+      <!-- Load Balancer -->
+      <div class="cloud-node load-balancer">
+        <span class="icon">⚖️</span>
+        <span>Load Balancer</span>
+      </div>
+
+      <!-- VM nodes (rendered by JS) -->
+      <div id="vm-nodes" style="position:absolute;inset:0;"></div>
+
+      <!-- Traffic Source -->
+      <div class="cloud-node traffic-src" style="right:4px; top:50%; transform:translateY(-50%);">
+        <span class="icon">📡</span>
+        <span>Traffic</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Traffic wave decoration -->
+  <div class="traffic-wave-container">
+    <div class="traffic-wave"></div>
+  </div>
+</header>
+
+<!-- ══════════════════════════════════════════════════════════
+     MAIN CONTENT
+══════════════════════════════════════════════════════════ -->
+<main class="main-container">
+
+  <!-- ── Section 1: Summary Metrics ─────────────────────────────────── -->
+  <div class="section-header" style="margin-top:2rem;">
+    <div class="section-icon blue">📊</div>
+    <div>
+      <h2>Performance Summary</h2>
+      <p>Evaluation over 300 deterministic steps (seed=42)</p>
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-bottom:1rem;">
+    <!-- DQN Card -->
+    <div class="metric-card blue">
+      <div class="metric-icon">🧠</div>
+      <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
+        <span class="agent-pill dqn">🧠 DQN Agent</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div>
+          <div class="metric-label">SLA Violations</div>
+          <div class="metric-value blue" id="metric-dqn-violations" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Cost ($)</div>
+          <div class="metric-value blue" id="metric-dqn-cost" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Avg CPU</div>
+          <div class="metric-value blue" id="metric-dqn-cpu" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">%</div>
+        </div>
+        <div>
+          <div class="metric-label">Eff. Score</div>
+          <div class="metric-value blue" id="metric-dqn-eff" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">/ 100</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PPO Card -->
+    <div class="metric-card green">
+      <div class="metric-icon">🎯</div>
+      <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
+        <span class="agent-pill ppo">🎯 PPO Agent</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div>
+          <div class="metric-label">SLA Violations</div>
+          <div class="metric-value green" id="metric-ppo-violations" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Cost ($)</div>
+          <div class="metric-value green" id="metric-ppo-cost" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Avg CPU</div>
+          <div class="metric-value green" id="metric-ppo-cpu" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">%</div>
+        </div>
+        <div>
+          <div class="metric-label">Eff. Score</div>
+          <div class="metric-value green" id="metric-ppo-eff" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">/ 100</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Heuristic Card -->
+    <div class="metric-card amber">
+      <div class="metric-icon">📏</div>
+      <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.75rem;">
+        <span class="agent-pill rule">📏 Heuristic</span>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem;">
+        <div>
+          <div class="metric-label">SLA Violations</div>
+          <div class="metric-value amber" id="metric-rule-violations" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Cost ($)</div>
+          <div class="metric-value amber" id="metric-rule-cost" style="font-size:1.6rem;">0</div>
+        </div>
+        <div>
+          <div class="metric-label">Avg CPU</div>
+          <div class="metric-value amber" id="metric-rule-cpu" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">%</div>
+        </div>
+        <div>
+          <div class="metric-label">Eff. Score</div>
+          <div class="metric-value amber" id="metric-rule-eff" style="font-size:1.6rem;">0</div>
+          <div class="metric-sub">/ 100</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detailed comparison table -->
+  <div class="card">
+    <div class="card-title">📋 Detailed Comparison</div>
+    <table class="comparison-table" id="comparison-table">
+      <thead>
+        <tr>
+          <th>Agent</th>
+          <th>SLA Violations</th>
+          <th>Total Cost</th>
+          <th>Avg CPU</th>
+          <th>Avg VMs</th>
+          <th>Efficiency Score</th>
+        </tr>
+      </thead>
+      <tbody id="table-body"></tbody>
+    </table>
+  </div>
+
+  <!-- ── Section 2: Training Progress ───────────────────────────────── -->
+  <div class="section-header">
+    <div class="section-icon purple">📈</div>
+    <div>
+      <h2>Training Progress</h2>
+      <p>Episode rewards and exploration decay over 250 training episodes</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Reward Curves -->
+    <div class="card">
+      <div class="card-title">🏆 Episode Reward Curves</div>
+      <div class="chart-wrap" style="height:280px;">
+        <canvas id="chart-rewards"></canvas>
+      </div>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>DQN raw</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#60a5fa"></div>DQN avg</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div>PPO raw</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#86efac"></div>PPO avg</div>
+      </div>
+    </div>
+
+    <!-- Epsilon Decay -->
+    <div class="card">
+      <div class="card-title">🎲 DQN Epsilon Decay (Exploration → Exploitation)</div>
+      <div class="chart-wrap" style="height:280px;">
+        <canvas id="chart-epsilon"></canvas>
+      </div>
+      <div style="margin-top:1rem;padding:0.75rem;background:rgba(168,85,247,0.08);border-radius:10px;border:1px solid rgba(168,85,247,0.15);">
+        <p style="font-size:0.78rem;color:#94a3b8;line-height:1.6;">
+          <strong style="color:#c084fc">ε-greedy strategy:</strong> starts at 1.0 (full exploration),
+          decays multiplicatively by 0.995 per step until reaching the minimum of 0.01.
+          DQN exploits its learned Q-values once sufficiently trained.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Section 3: Evaluation Comparison ───────────────────────────── -->
+  <div class="section-header">
+    <div class="section-icon green">🔍</div>
+    <div>
+      <h2>Agent Evaluation</h2>
+      <p>Deterministic rollout: all 3 agents on identical traffic conditions</p>
+    </div>
+  </div>
+
+  <!-- VM Scaling -->
+  <div class="card" style="margin-bottom:1.25rem;">
+    <div class="card-title">🖥️ VM Scaling Behaviour vs Traffic Load</div>
+    <div class="chart-wrap" style="height:300px;">
+      <canvas id="chart-vms"></canvas>
+    </div>
+    <div class="chart-legend" style="margin-top:1rem;">
+      <div class="legend-item"><div class="legend-dot" style="background:#67e8f9;opacity:0.6"></div>Traffic ÷10</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div>PPO VMs</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>DQN VMs</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#fbbf24"></div>Heuristic VMs</div>
+    </div>
+  </div>
+
+  <!-- CPU Utilisation -->
+  <div class="card">
+    <div class="card-title">📉 CPU Utilisation Over Time</div>
+    <div class="chart-wrap" style="height:260px;">
+      <canvas id="chart-cpu"></canvas>
+    </div>
+    <div class="chart-legend" style="margin-top:1rem;">
+      <div class="legend-item"><div class="legend-dot" style="background:#3b82f6"></div>DQN CPU</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div>PPO CPU</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(248,113,113,0.7)"></div>SLA Upper (85%)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:rgba(251,191,36,0.7)"></div>SLA Lower (30%)</div>
+    </div>
+  </div>
+
+  <!-- ── Section 4: Action Distributions + Efficiency ───────────────── -->
+  <div class="section-header">
+    <div class="section-icon amber">🎯</div>
+    <div>
+      <h2>Decision Analysis</h2>
+      <p>Action distributions and composite efficiency scores per agent</p>
+    </div>
+  </div>
+
+  <div class="grid-2" style="align-items:start;">
+    <!-- Donut charts -->
+    <div class="card">
+      <div class="card-title">🕹️ Scaling Action Distribution</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;align-items:center;">
+        <div style="text-align:center;">
+          <div style="height:130px;position:relative;">
+            <canvas id="chart-donut-dqn"></canvas>
+          </div>
+          <div style="margin-top:0.5rem;font-size:0.75rem;font-weight:600;color:#60a5fa;">DQN</div>
+        </div>
+        <div style="text-align:center;">
+          <div style="height:130px;position:relative;">
+            <canvas id="chart-donut-ppo"></canvas>
+          </div>
+          <div style="margin-top:0.5rem;font-size:0.75rem;font-weight:600;color:#4ade80;">PPO</div>
+        </div>
+        <div style="text-align:center;">
+          <div style="height:130px;position:relative;">
+            <canvas id="chart-donut-rule"></canvas>
+          </div>
+          <div style="margin-top:0.5rem;font-size:0.75rem;font-weight:600;color:#fbbf24;">Heuristic</div>
+        </div>
+      </div>
+      <div class="chart-legend" style="margin-top:0.75rem;">
+        <div class="legend-item"><div class="legend-dot" style="background:#f87171"></div>Scale Down</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fbbf24"></div>Hold</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#4ade80"></div>Scale Up</div>
+      </div>
+    </div>
+
+    <!-- Efficiency Bar -->
+    <div class="card">
+      <div class="card-title">⚡ Efficiency Score Comparison</div>
+      <div class="chart-wrap" style="height:200px;">
+        <canvas id="chart-efficiency"></canvas>
+      </div>
+      <div style="margin-top:1rem;padding:0.75rem;background:rgba(34,211,238,0.06);border-radius:10px;border:1px solid rgba(34,211,238,0.15);">
+        <p style="font-size:0.75rem;color:#94a3b8;line-height:1.6;">
+          <strong style="color:#22d3ee">Efficiency Score</strong> =
+          100 − (violations × 3) − (cost × 0.05).
+          Higher is better. Captures the joint objective of minimising
+          SLA breaches and infrastructure cost.
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Section 5: Q-Value Heatmap ─────────────────────────────────── -->
+  <div class="section-header">
+    <div class="section-icon blue">🧠</div>
+    <div>
+      <h2>Agent Brain: Q-Value Landscape</h2>
+      <p>Estimated action values across the state space (traffic × VM count)</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-title">🗺️ Q(s, a) Heatmap — DQN Learned Values</div>
+    <div class="heatmap-tabs">
+      <button class="heatmap-tab active" id="tab-scale-down">Scale Down</button>
+      <button class="heatmap-tab" id="tab-hold">Hold</button>
+      <button class="heatmap-tab" id="tab-scale-up">Scale Up</button>
+    </div>
+    <div style="margin-top:1rem;overflow-x:auto;">
+      <div class="heatmap-grid" id="qvalue-heatmap" style="min-width:420px;"></div>
+    </div>
+    <div style="margin-top:1rem;display:flex;align-items:center;gap:0.5rem;font-size:0.72rem;color:#64748b;">
+      <span style="display:inline-block;width:40px;height:8px;background:linear-gradient(90deg,rgba(200,50,50,0.8),rgba(20,80,180,0.9));border-radius:4px;"></span>
+      Negative Q (bad action) → Positive Q (good action)
+    </div>
+  </div>
+
+  <!-- ── Section 6: Architecture Notes ──────────────────────────────── -->
+  <div class="section-header">
+    <div class="section-icon purple">📐</div>
+    <div>
+      <h2>Algorithm Architecture</h2>
+      <p>Implementation details from scratch in PyTorch</p>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- DQN -->
+    <div class="card">
+      <div class="card-title" style="color:#60a5fa;">🧠 Deep Q-Network (DQN)</div>
+      <div style="display:flex;flex-direction:column;gap:0.6rem;font-size:0.82rem;color:#94a3b8;line-height:1.7;">
+        <div style="padding:0.6rem 0.9rem;background:rgba(37,99,235,0.08);border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;">
+          <strong style="color:#93c5fd">Network:</strong> Linear(3→64) → ReLU → Linear(64→64) → ReLU → Linear(64→3)
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(37,99,235,0.08);border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;">
+          <strong style="color:#93c5fd">Target Network:</strong> Hard-copied every 10 episodes for stable training
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(37,99,235,0.08);border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;">
+          <strong style="color:#93c5fd">Experience Replay:</strong> Buffer size 10,000 · Batch 64
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(37,99,235,0.08);border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;">
+          <strong style="color:#93c5fd">Loss:</strong> Huber Loss · Gradient clipping (norm=1.0)
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(37,99,235,0.08);border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;">
+          <strong style="color:#93c5fd">Params:</strong> γ=0.99 · ε∈[1.0→0.01] · decay=0.995 · lr=0.001
+        </div>
+      </div>
+    </div>
+
+    <!-- PPO -->
+    <div class="card">
+      <div class="card-title" style="color:#4ade80;">🎯 Proximal Policy Optimisation (PPO)</div>
+      <div style="display:flex;flex-direction:column;gap:0.6rem;font-size:0.82rem;color:#94a3b8;line-height:1.7;">
+        <div style="padding:0.6rem 0.9rem;background:rgba(74,222,128,0.07);border-left:3px solid #4ade80;border-radius:0 8px 8px 0;">
+          <strong style="color:#86efac">Actor:</strong> Linear(3→64) → Tanh → Linear(64→3) → Softmax
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(74,222,128,0.07);border-left:3px solid #4ade80;border-radius:0 8px 8px 0;">
+          <strong style="color:#86efac">Critic:</strong> Linear(3→64) → Tanh → Linear(64→1) [state value]
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(74,222,128,0.07);border-left:3px solid #4ade80;border-radius:0 8px 8px 0;">
+          <strong style="color:#86efac">Clipped Objective:</strong> min(r·A, clip(r, 1±ε)·A) — prevents large updates
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(74,222,128,0.07);border-left:3px solid #4ade80;border-radius:0 8px 8px 0;">
+          <strong style="color:#86efac">Entropy Bonus:</strong> Encourages exploration throughout training
+        </div>
+        <div style="padding:0.6rem 0.9rem;background:rgba(74,222,128,0.07);border-left:3px solid #4ade80;border-radius:0 8px 8px 0;">
+          <strong style="color:#86efac">Params:</strong> γ=0.99 · ε_clip=0.2 · K=4 epochs · lr=0.002
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MDP Description -->
+  <div class="card" style="margin-top:1.25rem;">
+    <div class="card-title">🌐 Cloud Resource MDP</div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:1.25rem;font-size:0.82rem;color:#94a3b8;">
+      <div>
+        <div style="font-weight:700;color:#22d3ee;margin-bottom:0.5rem;">📥 State Space S</div>
+        <div style="font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,0.3);padding:0.75rem;border-radius:8px;line-height:1.9;">
+          s = [traffic, active_vms, cpu_util]<br/>
+          traffic ∈ [10, 200] req/s<br/>
+          vms     ∈ [1, 20]<br/>
+          cpu     ∈ [0.0, 2.0]
+        </div>
+      </div>
+      <div>
+        <div style="font-weight:700;color:#a855f7;margin-bottom:0.5rem;">🕹️ Action Space A</div>
+        <div style="font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,0.3);padding:0.75rem;border-radius:8px;line-height:1.9;">
+          a = 0 → Scale Down (−1 VM)<br/>
+          a = 1 → Hold (no change)<br/>
+          a = 2 → Scale Up  (+1 VM)
+        </div>
+      </div>
+      <div>
+        <div style="font-weight:700;color:#fbbf24;margin-bottom:0.5rem;">🏆 Reward Function R</div>
+        <div style="font-family:'JetBrains Mono',monospace;background:rgba(0,0,0,0.3);padding:0.75rem;border-radius:8px;line-height:1.9;">
+          cpu &gt; 0.85 → −15 (SLA!)<br/>
+          cpu &lt; 0.30 → −2×VMs<br/>
+          else       → +10 ✓<br/>
+          a ≠ hold   → −0.5
+        </div>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<!-- ══════════════════════════════════════════════════════════
+     FOOTER
+══════════════════════════════════════════════════════════ -->
+<footer class="footer">
+  Built with <span>PyTorch · Gymnasium · Chart.js</span> &nbsp;|&nbsp;
+  Cloud Resource Auto-Scaling RL Assignment &nbsp;|&nbsp;
+  <span>DQN + PPO from scratch</span>
+</footer>
+
+<!-- Scripts -->
+<script src="simulation.js"></script>
+<script src="charts.js"></script>
+<script src="app.js"></script>
+
+</body>
+</html>
